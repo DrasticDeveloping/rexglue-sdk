@@ -4046,13 +4046,26 @@ void D3D12CommandProcessor::WatchResolve(uint32_t address, uint32_t length) {
   if (rb.mapped_data[index] && rb.written_size[index] == length &&
       rb.submission_written[index] <= GetCompletedSubmission()) {
     const uint8_t* bytes = static_cast<const uint8_t*>(rb.mapped_data[index]);
-    const uint32_t nonzero =
-        length - uint32_t(std::count(bytes, bytes + length, uint8_t(0)));
-    watched.peak = std::max(watched.peak, nonzero);
-    const bool dark = nonzero * 2 < watched.peak;
-    if (dark != watched.dark) {
-      ++(dark ? watched.went_dark : watched.lit_again);
-      watched.dark = dark;
+    // Only the first row's own pixels: the extent is whole tiles, mostly bytes this resolve doesn't write.
+    const uint32_t pixel_bytes = std::max(ResolveCopyBitsPerPixel() / 8, 1u);
+    uint32_t dark_pixels = 0;
+    for (size_t x = 0; x < watched.pixels.size(); ++x) {
+      const uint32_t offset = uint32_t(texture_util::GetTiledOffset2D(
+          int32_t(x), 0, uint32_t(watched.pixels.size()), rex::log2_floor(pixel_bytes)));
+      if (offset + pixel_bytes > length) {
+        break;
+      }
+      const uint32_t nonzero =
+          pixel_bytes -
+          uint32_t(std::count(bytes + offset, bytes + offset + pixel_bytes, uint8_t(0)));
+      WatchedResolve::Pixel& pixel = watched.pixels[x];
+      pixel.peak = std::max(pixel.peak, nonzero);
+      const bool dark = nonzero * 2 < pixel.peak;
+      if (dark != pixel.dark) {
+        ++(dark ? watched.went_dark : watched.lit_again);
+        pixel.dark = dark;
+      }
+      dark_pixels += dark;
     }
     const SharedMemory::OverwrittenByCpu written =
         shared_memory_->TakeOverwrittenByCpu(address, length);
@@ -4067,11 +4080,11 @@ void D3D12CommandProcessor::WatchResolve(uint32_t address, uint32_t length) {
       uint32_t words[4] = {};
       std::memcpy(words, bytes, std::min(size_t(length), sizeof(words)));
       REXGPU_INFO(
-          "Resolve watch: {:08X}, {} bytes: went dark {}x, lit again {}x, now {} ({} of {} bytes "
-          "nonzero, {:08X} {:08X} {:08X} {:08X}); the CPU wrote over it {}x (last {:08X}, {} bytes)",
-          address, length, watched.went_dark, watched.lit_again, dark ? "dark" : "lit", nonzero,
-          watched.peak, words[0], words[1], words[2], words[3], watched.cpu_writes,
-          watched.cpu_address, watched.cpu_length);
+          "Resolve watch: {:08X}, {} bytes: pixels went dark {}x, lit again {}x, {} of the first {} "
+          "dark now ({:08X} {:08X} {:08X} {:08X}); the CPU wrote over it {}x (last {:08X}, {} bytes)",
+          address, length, watched.went_dark, watched.lit_again, dark_pixels, watched.pixels.size(),
+          words[0], words[1], words[2], words[3], watched.cpu_writes, watched.cpu_address,
+          watched.cpu_length);
       watched.went_dark = watched.lit_again = watched.cpu_writes = 0;
       watched.logged = now;
     }

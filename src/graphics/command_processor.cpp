@@ -89,9 +89,9 @@ REXCVAR_DEFINE_BOOL(readback_resolve_log, false, "GPU",
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_UINT32(resolve_watch_size, 0, "GPU",
-                      "Debug: log when a render-to-texture result of up to this many bytes loses half "
-                      "of its nonzero bytes or gets them back (a target that flickers to black), and "
-                      "when the CPU wrote over one (D3D12, resolution scale 1; 0 = off)")
+                      "Debug: log when the first 64 pixels of a render-to-texture result of up to this "
+                      "many bytes (whole 32x32 tiles) go black or come back, and when the CPU wrote "
+                      "over it (D3D12, resolution scale 1; 0 = off)")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_BOOL(readback_memexport, true, "GPU",

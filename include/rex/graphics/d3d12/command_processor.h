@@ -710,8 +710,11 @@ class D3D12CommandProcessor : public CommandProcessor {
   uint32_t readback_buffer_size_ = 0;
   std::unordered_map<uint64_t, ReadbackBuffer> readback_buffers_;
   struct WatchedResolve {
-    uint32_t peak = 0;  // the most nonzero bytes seen
-    bool dark = false;
+    struct Pixel {
+      uint32_t peak = 0;  // the most nonzero bytes seen
+      bool dark = false;
+    };
+    std::array<Pixel, 64> pixels;  // the first row's
     uint32_t went_dark = 0, lit_again = 0, cpu_writes = 0;  // since the last line
     uint32_t cpu_address = 0, cpu_length = 0;
     std::chrono::steady_clock::time_point logged;
