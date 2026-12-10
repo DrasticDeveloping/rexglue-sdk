@@ -552,6 +552,17 @@ std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(
     }
   }
 
+  for (WatchedResolve& watched : watched_resolves_) {
+    for (uint32_t page = std::max(page_first, watched.page_first);
+         page <= std::min(page_last, watched.page_last); ++page) {
+      if (!((system_page_flags_valid_and_gpu_written_[page >> 6] >> (page & 63)) & 1)) continue;
+      ++watched.written.count;
+      watched.written.address = physical_address_start;
+      watched.written.length = length;
+      break;
+    }
+  }
+
   for (uint32_t i = block_first; i <= block_last; ++i) {
     uint64_t invalidate_bits = UINT64_MAX;
     if (i == block_first) {
@@ -568,6 +579,24 @@ std::pair<uint32_t, uint32_t> SharedMemory::MemoryInvalidationCallback(
 
   return std::make_pair(page_first << page_size_log2_, (page_last - page_first + 1)
                                                            << page_size_log2_);
+}
+
+SharedMemory::OverwrittenByCpu SharedMemory::TakeOverwrittenByCpu(uint32_t start, uint32_t length) {
+  if (!length || start >= kBufferSize) {
+    return {};
+  }
+  const uint32_t page_first = start >> page_size_log2_;
+  const uint32_t page_last = (start + std::min(length, kBufferSize - start) - 1) >> page_size_log2_;
+  auto global_lock = global_critical_region_.Acquire();
+  for (WatchedResolve& watched : watched_resolves_) {
+    if (watched.page_first == page_first && watched.page_last == page_last) {
+      return std::exchange(watched.written, OverwrittenByCpu{});
+    }
+  }
+  if (watched_resolves_.size() < kMaxWatchedResolves) {
+    watched_resolves_.push_back({page_first, page_last, {}});
+  }
+  return {};
 }
 
 bool SharedMemory::EnsureHostGpuMemoryAllocated(uint32_t start, uint32_t length) {

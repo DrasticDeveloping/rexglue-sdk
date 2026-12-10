@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -373,6 +374,9 @@ class D3D12CommandProcessor : public CommandProcessor {
   bool UpdateBindings(const D3D12Shader* vertex_shader, const D3D12Shader* pixel_shader,
                       ID3D12RootSignature* root_signature, bool shared_memory_is_uav);
   bool IssueCopy_ReadbackResolvePath();
+  // resolve_watch_size (a debug setting): reads a small resolve's result back, two resolves of it late, and logs at
+  // most once a second when it went dark or lit again, or when the CPU wrote over it. Guest memory is not written.
+  void WatchResolve(uint32_t address, uint32_t length);
   // Bits per pixel of the copy format of the resolve being issued (RB_COPY_DEST_INFO).
   uint32_t ResolveCopyBitsPerPixel() const;
   // Records the copy of a resolved guest range into `destination` (a readback buffer of at least
@@ -705,6 +709,17 @@ class D3D12CommandProcessor : public CommandProcessor {
   ID3D12Resource* readback_buffer_ = nullptr;
   uint32_t readback_buffer_size_ = 0;
   std::unordered_map<uint64_t, ReadbackBuffer> readback_buffers_;
+  struct WatchedResolve {
+    struct Pixel {
+      uint32_t peak = 0;  // the most nonzero bytes seen
+      bool dark = false;
+    };
+    std::array<Pixel, 64> pixels;  // the first row's
+    uint32_t went_dark = 0, lit_again = 0, cpu_writes = 0;  // since the last line
+    uint32_t cpu_address = 0, cpu_length = 0;
+    std::chrono::steady_clock::time_point logged;
+  };
+  std::unordered_map<uint64_t, WatchedResolve> watched_resolves_;  // resolve_watch_size
   std::unordered_map<uint64_t, ReadbackBuffer> memexport_readback_buffers_;
 
   static constexpr uint32_t kMaxOcclusionQueries = 8192;

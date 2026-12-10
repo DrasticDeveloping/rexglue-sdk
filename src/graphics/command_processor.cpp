@@ -88,6 +88,12 @@ REXCVAR_DEFINE_BOOL(readback_resolve_log, false, "GPU",
                     "sees, once, to find the one a game reads")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
+REXCVAR_DEFINE_UINT32(resolve_watch_size, 0, "GPU",
+                      "Debug: log when the first 64 pixels of a render-to-texture result of up to this "
+                      "many bytes (whole 32x32 tiles) go black or come back, and when the CPU wrote "
+                      "over it (D3D12, resolution scale 1; 0 = off)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
 REXCVAR_DEFINE_BOOL(readback_memexport, true, "GPU",
                     "Enable CPU readback of shader memexport writes for guest memory "
                     "coherency (can reduce correctness issues, but may add GPU/CPU sync cost)")
