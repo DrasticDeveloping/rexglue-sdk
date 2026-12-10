@@ -1856,6 +1856,31 @@ rex::memory::PageAccess BaseHeap::QueryRangeAccess(uint32_t low_address, uint32_
   }
 }
 
+bool BaseHeap::QueryRangeCommitted(uint32_t address, uint32_t size, uint32_t protect) {
+  const uint64_t last = uint64_t(address) + (size != 0 ? size - 1 : 0);
+  if (address < heap_base_ || last - heap_base_ >= heap_size_) {
+    return false;
+  }
+  const uint32_t first_page = (address - heap_base_) >> page_size_shift_;
+  const uint32_t last_page = uint32_t(last - heap_base_) >> page_size_shift_;
+  if (last_page >= page_table_.size()) {
+    return false;
+  }
+  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+  const PageEntry first = page_table_[first_page];
+  if (!(first.state & kMemoryAllocationCommit) || (first.current_protect & protect) != protect) {
+    return false;
+  }
+  for (uint32_t i = first_page + 1; i <= last_page; ++i) {
+    const PageEntry& entry = page_table_[i];
+    if (entry.base_address != first.base_address || entry.state != first.state ||
+        entry.current_protect != first.current_protect) {
+      return false;
+    }
+  }
+  return true;
+}
+
 VirtualHeap::VirtualHeap() = default;
 
 VirtualHeap::~VirtualHeap() = default;

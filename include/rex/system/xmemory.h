@@ -222,6 +222,12 @@ class BaseHeap {
   // range.
   rex::memory::PageAccess QueryRangeAccess(uint32_t low_address, uint32_t high_address);
 
+  // Whether all of [address, address + size) has the protection asked: committed, every page with
+  // `protect`'s bits, all in one region (the same allocation, state and protection). The answer
+  // QueryRegionInfo's region gives, from the range's own pages: QueryRegionInfo counts the region
+  // up to the allocation's end, thousands of pages for a game's big heaps.
+  bool QueryRangeCommitted(uint32_t address, uint32_t size, uint32_t protect);
+
   bool Save(stream::ByteStream* stream);
   bool Restore(stream::ByteStream* stream);
 
