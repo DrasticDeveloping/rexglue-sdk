@@ -4006,9 +4006,82 @@ bool D3D12CommandProcessor::IssueCopy() {
       return false;
     }
     NoteResolvedRange(written_address, written_length, ResolveCopyBitsPerPixel());
+    if (const uint32_t watch = REXCVAR_GET(resolve_watch_size);
+        watch && written_length && written_length <= watch) {
+      WatchResolve(written_address, written_length);
+    }
     return true;
   }
   return IssueCopy_ReadbackResolvePath();
+}
+
+void D3D12CommandProcessor::WatchResolve(uint32_t address, uint32_t length) {
+  if (texture_cache_->IsDrawResolutionScaled()) {
+    return;  // the result is in the scaled buffer, not in the shared memory
+  }
+  const uint64_t key = MakeReadbackResolveKey(address, length);
+  ReadbackBuffer& rb = readback_buffers_[key];
+  rb.last_used_frame = frame_current_;
+  const uint32_t index = rb.current_index;
+  if (!rb.buffers[index]) {
+    const uint32_t size = AlignReadbackBufferSize(length);
+    D3D12_RESOURCE_DESC buffer_desc;
+    ui::d3d12::util::FillBufferResourceDesc(buffer_desc, size, D3D12_RESOURCE_FLAG_NONE);
+    ID3D12Resource* buffer = nullptr;
+    if (FAILED(GetD3D12Provider().GetDevice()->CreateCommittedResource(
+            &ui::d3d12::util::kHeapPropertiesReadback,
+            GetD3D12Provider().GetHeapFlagCreateNotZeroed(), &buffer_desc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&buffer)))) {
+      return;
+    }
+    rb.buffers[index] = buffer;
+    rb.sizes[index] = size;
+    D3D12_RANGE read_range = {0, size};
+    if (FAILED(buffer->Map(0, &read_range, &rb.mapped_data[index]))) {
+      rb.mapped_data[index] = nullptr;
+    }
+  }
+  WatchedResolve& watched = watched_resolves_[key];
+  // What is in this buffer is this resolve's result two resolves ago, once the GPU is past it.
+  if (rb.mapped_data[index] && rb.written_size[index] == length &&
+      rb.submission_written[index] <= GetCompletedSubmission()) {
+    const uint8_t* bytes = static_cast<const uint8_t*>(rb.mapped_data[index]);
+    const uint32_t nonzero =
+        length - uint32_t(std::count(bytes, bytes + length, uint8_t(0)));
+    watched.peak = std::max(watched.peak, nonzero);
+    const bool dark = nonzero * 2 < watched.peak;
+    if (dark != watched.dark) {
+      ++(dark ? watched.went_dark : watched.lit_again);
+      watched.dark = dark;
+    }
+    const SharedMemory::OverwrittenByCpu written =
+        shared_memory_->TakeOverwrittenByCpu(address, length);
+    if (written.count) {
+      watched.cpu_writes += written.count;
+      watched.cpu_address = written.address;
+      watched.cpu_length = written.length;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if ((watched.went_dark || watched.lit_again || watched.cpu_writes) &&
+        now - watched.logged >= std::chrono::seconds(1)) {
+      uint32_t words[4] = {};
+      std::memcpy(words, bytes, std::min(size_t(length), sizeof(words)));
+      REXGPU_INFO(
+          "Resolve watch: {:08X}, {} bytes: went dark {}x, lit again {}x, now {} ({} of {} bytes "
+          "nonzero, {:08X} {:08X} {:08X} {:08X}); the CPU wrote over it {}x (last {:08X}, {} bytes)",
+          address, length, watched.went_dark, watched.lit_again, dark ? "dark" : "lit", nonzero,
+          watched.peak, words[0], words[1], words[2], words[3], watched.cpu_writes,
+          watched.cpu_address, watched.cpu_length);
+      watched.went_dark = watched.lit_again = watched.cpu_writes = 0;
+      watched.logged = now;
+    }
+  }
+  if (!RecordResolveReadbackCopy(address, length, ResolveCopyBitsPerPixel(), rb.buffers[index])) {
+    return;
+  }
+  rb.written_size[index] = length;
+  rb.submission_written[index] = GetCurrentSubmission();
+  rb.current_index = 1 - index;
 }
 
 bool D3D12CommandProcessor::IssueCopy_ReadbackResolvePath() {

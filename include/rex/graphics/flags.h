@@ -31,6 +31,7 @@ REXCVAR_DECLARE(bool, readback_resolve_half_pixel_offset);
 REXCVAR_DECLARE(uint32_t, readback_resolve_max_size);
 REXCVAR_DECLARE(std::string, readback_resolve_addresses);
 REXCVAR_DECLARE(bool, readback_resolve_log);
+REXCVAR_DECLARE(uint32_t, resolve_watch_size);
 REXCVAR_DECLARE(bool, readback_memexport);
 REXCVAR_DECLARE(bool, readback_memexport_fast);
 REXCVAR_DECLARE(bool, occlusion_query_enable);

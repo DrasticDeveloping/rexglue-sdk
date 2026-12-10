@@ -97,6 +97,15 @@ class SharedMemory {
   // regions in those pages.
   void RangeWrittenByGpu(uint32_t start, uint32_t length);
 
+  // resolve_watch_size (a debug setting): counts the CPU's writes that make the GPU's data in this range invalid, so
+  // the CPU's bytes are uploaded over it. Takes the count since the last call for the range, with the last such write.
+  struct OverwrittenByCpu {
+    uint32_t count = 0;
+    uint32_t address = 0;
+    uint32_t length = 0;
+  };
+  OverwrittenByCpu TakeOverwrittenByCpu(uint32_t start, uint32_t length);
+
  protected:
   SharedMemory(memory::Memory& memory);
   // Call in implementation-specific initialization.
@@ -181,6 +190,14 @@ class SharedMemory {
   // Subset of valid pages containing data written by the GPU.
   std::vector<uint64_t> system_page_flags_valid_and_gpu_written_;
   uint32_t num_system_page_flags_ = 0;
+
+  struct WatchedResolve {
+    uint32_t page_first;
+    uint32_t page_last;
+    OverwrittenByCpu written;
+  };
+  static constexpr size_t kMaxWatchedResolves = 64;
+  std::vector<WatchedResolve> watched_resolves_;  // empty without resolve_watch_size
 
   static std::pair<uint32_t, uint32_t> MemoryInvalidationCallbackThunk(
       void* context_ptr, uint32_t physical_address_start, uint32_t length, bool exact_range);
